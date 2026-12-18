@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="theme-color" content="#05070f">
+<title>Kosmik-sarguzasht</title>
+<style>
+*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#05070f;color:#fff;font-family:Arial, sans-serif;touch-action:none}
+#app{height:100dvh;display:flex;flex-direction:column;padding: max(14px,env(safe-area-inset-top)) 16px max(12px,env(safe-area-inset-bottom))}
+#hud{height:66px;display:flex;align-items:center;justify-content:space-between;padding:0 8px;z-index:2}
+.stat small{display:block;color:#8e9ac4;font-size:11px;font-weight:bold;letter-spacing:1px;margin-bottom:5px}
+.stat strong{font-size:22px}.lives{color:#ff5d7a}
+#stage{position:relative;flex:1;min-height:0;border:1px solid #18213a;border-radius:18px;overflow:hidden;background:radial-gradient(ellipse at 50% 80%,#111b38 0%,#080d1c 48%,#05070f 100%)}
+canvas{display:block;width:100%;height:100%}
+#overlay{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;padding:22px;background:#05070fc2}
+.panel{width:min(100%,390px);padding:28px 22px;border:1px solid #273452;border-radius:24px;background:linear-gradient(145deg,#121d38,#0b1122);text-align:center;box-shadow:0 18px 60px #0008}
+h1{font-size:clamp(28px,8vw,40px);line-height:1.08;margin:0 0 14px;font-weight:900;letter-spacing:1px}
+p{color:#aab6dc;line-height:1.6;font-size:14px;margin:0 0 22px}
+button{border:0;border-radius:14px;background:#3fd0ff;color:#06101a;font-size:14px;font-weight:900;padding:16px 20px;width:100%;box-shadow:0 6px 22px #3fd0ff33}
+#hint{text-align:center;color:#7180aa;font-size:12px;padding:10px 0 0}
+.hidden{display:none!important}
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="hud">
+    <div class="stat"><small>BALL</small><strong id="score">0</strong></div>
+    <div class="stat"><small>REKORD</small><strong id="best">0</strong></div>
+    <div class="stat"><small>JONLAR</small><strong class="lives" id="hp">♥♥♥</strong></div>
+  </div>
+  <div id="stage">
+    <canvas id="game"></canvas>
+    <div id="overlay">
+      <div class="panel">
+        <h1 id="title">KOSMIK<br>SARGUZASHT</h1>
+        <p id="message">Yulduzlarni yig'ing, meteoritlardan qoching!<br>⭐ +10 ball &nbsp; 🛡️ Qalqon &nbsp; ☄️ Qoching!</p>
+        <button id="start">O'YINNI BOSHLASH</button>
+      </div>
+    </div>
+  </div>
+  <div id="hint">Kemani boshqarish uchun ekranning chap yoki o'ng tomoniga teging</div>
+</div>
+<script>
+(()=>{
+const canvas=document.getElementById('game'),ctx=canvas.getContext('2d'),stage=document.getElementById('stage');
+const scoreEl=document.getElementById('score'),bestEl=document.getElementById('best'),hpEl=document.getElementById('hp');
+const overlay=document.getElementById('overlay'),titleEl=document.getElementById('title'),messageEl=document.getElementById('message'),startBtn=document.getElementById('start');
+let W=0,H=0,dpr=1,state='MENU',score=0,hp=3,best=Number(localStorage.getItem('kosmikBest')||0);
+let shipX=0,targetX=null,shieldTime=0,spawnTimer=0,time=0,last=0,items=[],stars=[];
+bestEl.textContent=best;
+function resize(){const r=stage.getBoundingClientRect();dpr=Math.min(devicePixelRatio||1,2);W=r.width;H=r.height;canvas.width=Math.round(W*dpr);canvas.height=Math.round(H*dpr);ctx.setTransform(dpr,0,0,dpr,0,0);if(!shipX)shipX=W/2;stars=Array.from({length:65},()=>({x:Math.random()*W,y:Math.random()*H,size:Math.random()*1.8+.5,v:Math.random()*30+10}));}
+new ResizeObserver(resize).observe(stage);resize();
+const shipY=()=>H*.86,shipR=()=>W*.05;
+function start(){state='PLAY';score=0;hp=3;shieldTime=0;spawnTimer=0;time=0;items=[];shipX=W/2;targetX=null;overlay.classList.add('hidden');updateHud();}
+startBtn.addEventListener('click',start);
+function updateHud(){scoreEl.textContent=score;bestEl.textContent=best;hpEl.textContent=hp>0?'♥'.repeat(hp):'–';}
+function end(){state='OVER';if(score>best){best=score;localStorage.setItem('kosmikBest',best)}updateHud();titleEl.innerHTML='O‘YIN TUGADI';messageEl.innerHTML=`Ball: ${score}<br>Rekord: ${best}`;startBtn.textContent='QAYTA O‘YNASH';overlay.classList.remove('hidden')}
+function spawn(speed,unit){const roll=Math.random(),kind=roll<.55?'METEOR':roll<.90?'STAR':'SHIELD';const r=kind==='METEOR'?W*(.03+Math.random()*.03):W*.035;items.push({kind,x:r+Math.random()*(W-2*r),y:-r,r,vy:(110+Math.random()*100)*unit*speed,rot:0,dead:false})}
+function update(dt){
+ for(const s of stars){s.y+=s.v*dt;if(s.y>H){s.y=0;s.x=Math.random()*W}}
+ if(state!=='PLAY')return;
+ time+=dt;const speed=1+Math.min(time/60,1.5),unit=H/800;
+ if(targetX!==null){const d=targetX-shipX,step=W*1.6*dt;shipX+=Math.abs(d)<=step?d:step*Math.sign(d)}
+ shipX=Math.max(shipR(),Math.min(W-shipR(),shipX));
+ if(shieldTime>0)shieldTime-=dt;
+ spawnTimer-=dt;if(spawnTimer<=0){spawn(speed,unit);spawnTimer=Math.max(.35,.9/speed)}
+ for(const it of items){it.y+=it.vy*dt;it.rot+=dt*2;if(Math.hypot(it.x-shipX,it.y-shipY())<it.r+shipR()*.9){it.dead=true;if(it.kind==='STAR')score+=10;else if(it.kind==='SHIELD')shieldTime=6;else if(shieldTime>0)shieldTime=0;else hp--;}}
+ items=items.filter(it=>!it.dead&&it.y<=H+60);updateHud();if(hp<=0)end();
+}
+function starShape(x,y,r,rot){ctx.beginPath();for(let i=0;i<10;i++){const a=i*Math.PI/5-Math.PI/2+rot,rr=i%2===0?r*1.1:r*.45,px=x+Math.cos(a)*rr,py=y+Math.sin(a)*rr;i?ctx.lineTo(px,py):ctx.moveTo(px,py)}ctx.closePath();ctx.fillStyle='#ffd23f';ctx.fill()}
+function draw(){
+ ctx.clearRect(0,0,W,H);
+ for(const s of stars){ctx.beginPath();ctx.arc(s.x,s.y,s.size,0,Math.PI*2);ctx.fillStyle='#9eafd866';ctx.fill()}
+ for(const it of items){if(it.kind==='METEOR'){ctx.beginPath();ctx.arc(it.x,it.y,it.r,0,Math.PI*2);ctx.fillStyle='#7a5a4a';ctx.fill();ctx.beginPath();ctx.arc(it.x-it.r*.25,it.y-it.r*.2,it.r*.22,0,Math.PI*2);ctx.arc(it.x+it.r*.3,it.y+it.r*.25,it.r*.15,0,Math.PI*2);ctx.fillStyle='#5a3f33';ctx.fill()}else if(it.kind==='STAR')starShape(it.x,it.y,it.r,it.rot*.5);else{ctx.beginPath();ctx.arc(it.x,it.y,it.r,0,Math.PI*2);ctx.fillStyle='#333fd0ff';ctx.fill();ctx.strokeStyle='#3fd0ff';ctx.lineWidth=4;ctx.stroke()}}
+ const x=shipX,y=shipY(),s=shipR()/18,flame=8+(items.length%3)*4;
+ ctx.beginPath();ctx.moveTo(x-6*s,y+14*s);ctx.lineTo(x,y+(14+flame)*s);ctx.lineTo(x+6*s,y+14*s);ctx.closePath();ctx.fillStyle='#ff9f43';ctx.fill();
+ ctx.beginPath();ctx.moveTo(x,y-22*s);ctx.lineTo(x+16*s,y+16*s);ctx.lineTo(x,y+10*s);ctx.lineTo(x-16*s,y+16*s);ctx.closePath();ctx.fillStyle='#e8ecff';ctx.fill();
+ ctx.beginPath();ctx.moveTo(x,y-8*s);ctx.lineTo(x+5*s,y+6*s);ctx.lineTo(x-5*s,y+6*s);ctx.closePath();ctx.fillStyle='#8a63ff';ctx.fill();
+ if(shieldTime>0){ctx.beginPath();ctx.arc(x,y,shipR()*1.7,0,Math.PI*2);ctx.strokeStyle='#3fd0ff';ctx.lineWidth=5;ctx.stroke()}
+}
+function frame(now){const dt=last?Math.min((now-last)/1000,.05):0;last=now;update(dt);draw();requestAnimationFrame(frame)}requestAnimationFrame(frame);
+function pointer(e){const r=canvas.getBoundingClientRect();targetX=e.clientX-r.left}canvas.addEventListener('pointerdown',e=>{if(state==='PLAY'){canvas.setPointerCapture(e.pointerId);pointer(e)}});canvas.addEventListener('pointermove',e=>{if(state==='PLAY'&&e.buttons)pointer(e)});
+})();
+</script>
+</body>
+</html>
